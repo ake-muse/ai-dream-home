@@ -12534,7 +12534,30 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   return best;
  }
  window.AIDreamHomeShowPlanetCard=function(rec){drawCard(rec);};
+ var cardDrawToken=0;
+ /* 身份卡打开：先把弹窗亮出来，下一帧再画卡面。画卡是重活
+    （双面毛玻璃 + 真实星球逐像素渲染），同步画完才显示的话，
+    手机上点下去好几秒没反应，像点不开。从专属空间点进来时
+    档案馆层还没打开，这里自己打开，不依赖调用方先开档案馆。 */
  function drawCard(rec){
+  if(!rec||!rec.id)return;
+  var token=++cardDrawToken;
+  activeRecord=rec;
+  root.classList.add('open');root.setAttribute('aria-hidden','false');
+  document.body.style.overflow='hidden';
+  var modal=document.getElementById('atlasCardModal');
+  var hintEl=modal?modal.querySelector('.atlas-flip-hint'):null;
+  if(hintEl)hintEl.textContent='正在生成身份卡…';
+  resetCardFlip();
+  if(modal)modal.classList.add('show');
+  requestAnimationFrame(function(){setTimeout(function(){
+   if(token!==cardDrawToken)return;
+   try{drawCardNow(rec);}catch(e){
+    if(hintEl)hintEl.textContent='身份卡生成失败，请关掉再点一次';
+   }
+  },30);});
+ }
+ function drawCardNow(rec){
   activeRecord=rec;
   var canvas=document.getElementById('atlasCardCanvas'),ctx=canvas.getContext('2d'),w=900,h=1350;
   var seed=Math.abs(rec.seed||rec.id*7919);
@@ -12910,7 +12933,10 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
     bLS('0px');
   })();
   resetCardFlip();
-  document.getElementById('atlasCardModal').classList.add('show');
+  var modalEl=document.getElementById('atlasCardModal');
+  var hintEl2=modalEl?modalEl.querySelector('.atlas-flip-hint'):null;
+  if(hintEl2)hintEl2.textContent='拖动转动 · 点击翻面';
+  if(modalEl)modalEl.classList.add('show');
  }
  document.getElementById('atlasCardClose').addEventListener('click',function(){document.getElementById('atlasCardModal').classList.remove('show');});
  function downloadCard(canvasId,suffix){var a=document.createElement('a');a.download='AI-Dream-Home-Planet-'+(activeRecord?pad(activeRecord.id):'ID')+suffix+'.png';a.href=document.getElementById(canvasId).toDataURL('image/png');a.click();}
@@ -13378,12 +13404,21 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   });
 
   els.vsCardBtn.addEventListener('click', function () {
-    if (!current || !current.planet) return;
-    var p = current.planet;
-    var rec = { id: p.id, name: planetName(), owner: p.owner,
-      coordinate: p.coordinate, seed: p.seed, createdAt: p.createdAt, cloud: true };
-    if (window.AIDreamHomeOpenAtlas) window.AIDreamHomeOpenAtlas();
+    /* 云端数据还没回来时 current 为空，但打开空间时带的 hint
+       已有编号/主人/坐标——用 hint 先把卡打开，别让按钮装死。 */
+    var p = (current && current.planet) || hint;
+    if (!p || !p.id) return;
+    var rec = { id: p.id,
+      name: (current && current.planet) ? planetName()
+        : (p.name || say('Unnamed planet', '未命名星球')),
+      owner: p.owner, coordinate: p.coordinate, seed: p.seed,
+      createdAt: p.createdAt, cloud: true };
+    /* 先亮身份卡弹窗，档案馆星环的重渲染推迟到卡面之后，
+       免得点下去先冻住几秒像点不开。 */
     if (window.AIDreamHomeShowPlanetCard) window.AIDreamHomeShowPlanetCard(rec);
+    setTimeout(function () {
+      try { if (window.AIDreamHomeOpenAtlas) window.AIDreamHomeOpenAtlas(); } catch (e) {}
+    }, 600);
   });
 
   els.vsEditBtn.addEventListener('click', function () {
@@ -14084,7 +14119,7 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
         else if (hint && hint.id === id && hint.name) planet.name = clean(hint.name, 40);
         if (row && row.owner_name) planet.owner = clean(row.owner_name, 40);
         else if (isOwner && mine.planet.owner) planet.owner = mine.planet.owner;
-        planet.claimed = row ? row.status === 'claimed' : !!space;
+        planet.claimed = row ? row.status === 'claimed' : (!!space || !!(hint && (hint.claimed || hint.cloud))); /* 云端查询失败时别把已认领星球降级成无人认领，顶部星球和身份卡会一起消失 */
         planet.createdAt = (row && row.claimed_at) || planet.createdAt;
       }
       return {
@@ -14960,15 +14995,15 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
    轨道与星尘，不改星球本体，换主题也不会变成另一颗星。 */
 .vs-orb{position:relative;width:min(322px,100%);aspect-ratio:1;flex:none}
 .vs-orb.is-ringed{width:min(438px,100%);aspect-ratio:1.623}
-#visitorSpace[data-planet="ringed"] .vs-orb{width:min(352px,100%)}
-#visitorSpace[data-planet="ringed"] .vs-orb.is-ringed{width:min(438px,100%)}
-#visitorSpace[data-planet="minimal"] .vs-orb{width:min(188px,62vw)}
-#visitorSpace[data-planet="minimal"] .vs-orb.is-ringed{width:min(272px,88vw)}
+#visitorSpace[data-planet-style="ringed"] .vs-orb{width:min(352px,100%)}
+#visitorSpace[data-planet-style="ringed"] .vs-orb.is-ringed{width:min(438px,100%)}
+#visitorSpace[data-planet-style="minimal"] .vs-orb{width:min(188px,62vw)}
+#visitorSpace[data-planet-style="minimal"] .vs-orb.is-ringed{width:min(272px,88vw)}
 .vs-orb-halo{position:absolute;inset:-16% -14%;z-index:0;border-radius:50%;pointer-events:none;opacity:.6;
  background:radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--vs-accent) 34%,transparent) 0 34%,color-mix(in srgb,var(--vs-accent2) 20%,transparent) 52%,transparent 72%)}
-#visitorSpace[data-planet="halo"] .vs-orb-halo{inset:-26% -22%;opacity:.95;
+#visitorSpace[data-planet-style="halo"] .vs-orb-halo{inset:-26% -22%;opacity:.95;
  background:radial-gradient(circle at 50% 46%,color-mix(in srgb,var(--vs-accent) 46%,transparent) 0 32%,color-mix(in srgb,var(--vs-accent2) 30%,transparent) 54%,transparent 74%)}
-#visitorSpace[data-planet="minimal"] .vs-orb-halo{opacity:.38}
+#visitorSpace[data-planet-style="minimal"] .vs-orb-halo{opacity:.38}
 .vs-orb-body{position:absolute;inset:0;z-index:2}
 .vs-orb-body canvas{display:block;width:100%;height:100%}
 .vs-orb.is-loading .vs-orb-body::before,.vs-orb.no-real .vs-orb-body::before{content:"";position:absolute;left:50%;top:50%;
@@ -14985,28 +15020,28 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
 .vs-orb-orbit.is-front{z-index:3;clip-path:inset(50% -6% -6% -6%);opacity:.9;
  box-shadow:0 6px 18px color-mix(in srgb,var(--vs-accent) 22%,transparent)}
 .vs-orb.is-ringed .vs-orb-orbit{display:none}
-#visitorSpace[data-planet="ringed"] .vs-orb-orbit{border-width:2.5px;border-color:color-mix(in srgb,var(--vs-accent) 78%,#fff)}
-#visitorSpace[data-planet="ringed"] .vs-orb-orbit::after{content:"";position:absolute;inset:6px;border-radius:50%;
+#visitorSpace[data-planet-style="ringed"] .vs-orb-orbit{border-width:2.5px;border-color:color-mix(in srgb,var(--vs-accent) 78%,#fff)}
+#visitorSpace[data-planet-style="ringed"] .vs-orb-orbit::after{content:"";position:absolute;inset:6px;border-radius:50%;
  border:1px solid color-mix(in srgb,var(--vs-accent2) 55%,transparent)}
-#visitorSpace[data-planet="minimal"] .vs-orb-orbit{opacity:.4}
+#visitorSpace[data-planet-style="minimal"] .vs-orb-orbit{opacity:.4}
 .vs-orb-sat{position:absolute;z-index:4;left:19%;bottom:9.5%;width:9px;height:9px;border-radius:50%;pointer-events:none;opacity:0;
  background:radial-gradient(circle at 35% 32%,#fff,color-mix(in srgb,var(--vs-accent) 82%,#fff) 55%,color-mix(in srgb,var(--vs-accent2) 80%,#241428));
  box-shadow:0 0 12px color-mix(in srgb,var(--vs-accent) 85%,transparent)}
-#visitorSpace[data-planet="ringed"] .vs-orb:not(.is-ringed) .vs-orb-sat{opacity:1}
+#visitorSpace[data-planet-style="ringed"] .vs-orb:not(.is-ringed) .vs-orb-sat{opacity:1}
 .vs-orb-dust{position:absolute;z-index:3;width:4px;height:4px;border-radius:50%;pointer-events:none;opacity:.75;
  background:color-mix(in srgb,var(--vs-accent) 72%,#fff);box-shadow:0 0 9px color-mix(in srgb,var(--vs-accent) 80%,transparent)}
 .vs-orb-dust.d1{left:7%;top:22%}.vs-orb-dust.d2{right:5%;top:34%;width:3px;height:3px}
 .vs-orb-dust.d3{right:15%;bottom:13%;width:5px;height:5px}
 .vs-orb-shadow{width:min(190px,52%);height:20px;margin-top:-8px;border-radius:50%;pointer-events:none;
  background:radial-gradient(ellipse at center,rgba(0,0,0,.52) 0 34%,color-mix(in srgb,var(--vs-accent) 17%,transparent) 58%,transparent 74%)}
-#visitorSpace[data-planet="minimal"] .vs-orb-shadow{width:min(110px,38%)}
+#visitorSpace[data-planet-style="minimal"] .vs-orb-shadow{width:min(110px,38%)}
 @media(prefers-reduced-motion:no-preference){
  .vs-orb{animation:vsFloat 7.5s ease-in-out infinite;will-change:transform}
  .vs-orb-halo{animation:vsHalo 7.5s ease-in-out infinite}
  .vs-orb-shadow{animation:vsShadow 7.5s ease-in-out infinite}
  .vs-orb-dust{animation:vsDust 4.6s ease-in-out infinite}
  .vs-orb-dust.d2{animation-delay:-1.6s}.vs-orb-dust.d3{animation-delay:-3.1s}
- #visitorSpace[data-planet="ringed"] .vs-orb:not(.is-ringed) .vs-orb-sat{animation:vsSat 11s ease-in-out infinite}
+ #visitorSpace[data-planet-style="ringed"] .vs-orb:not(.is-ringed) .vs-orb-sat{animation:vsSat 11s ease-in-out infinite}
  @keyframes vsFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
  @keyframes vsHalo{0%,100%{transform:scale(.965)}50%{transform:scale(1.035)}}
  @keyframes vsShadow{0%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.88);opacity:.62}}
@@ -15167,7 +15202,20 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
   heroGrid.appendChild(orbWrap); heroGrid.appendChild(idCard);
   shell.insertBefore(hero, headPanel);
   idCard.addEventListener('click', function(){
-    var b = document.getElementById('vsCardBtn'); if (b && !b.hidden) b.click();
+    /* 直接用本页已知的星球数据开卡：云端还没回、身份卡按钮还
+       藏着的时候，这张卡也必须点得开，不能转手给一个隐藏按钮。 */
+    var p = state.data && state.data.planet;
+    if (p && p.id && window.AIDreamHomeShowPlanetCard) {
+      window.AIDreamHomeShowPlanetCard({ id: p.id,
+        name: p.name || say('Unnamed planet', '未命名星球'),
+        owner: p.owner, coordinate: p.coordinate, seed: p.seed,
+        createdAt: p.createdAt, cloud: true });
+      setTimeout(function () {
+        try { if (window.AIDreamHomeOpenAtlas) window.AIDreamHomeOpenAtlas(); } catch (e) {}
+      }, 600);
+      return;
+    }
+    var b = document.getElementById('vsCardBtn'); if (b) b.click();
   });
 
   var decorPanel = el('section','vs-panel vs-decor'); decorPanel.hidden = true;
@@ -15195,7 +15243,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     root.style.setProperty('--vs-accent2', t.accent2);
     root.style.setProperty('--vs-bg1', t.bg[0]); root.style.setProperty('--vs-bg2', t.bg[1]); root.style.setProperty('--vs-bg3', t.bg[2]);
     root.style.setProperty('--vs-panel', t.panel);
-    root.dataset.ambience = d.ambience; root.dataset.planet = d.planet;
+    root.dataset.ambience = d.ambience; root.dataset.planetStyle = d.planet; /* 不能用 dataset.planet：会写成 data-planet 属性，被示例星球的全局点击拦截误吞，空间里所有按钮都点不动 */
     root.dataset.card = d.card; root.dataset.posts = d.posts;
     var blobs = ambience.children;
     var cols = [t.accent, t.accent2, t.accent, t.accent2, t.accent];
@@ -15236,10 +15284,14 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     if (!(window.RealPlanet && window.RealPlanet.create)) {
       orb.classList.remove('is-loading'); orb.classList.add('no-real'); return;
     }
-    requestAnimationFrame(function(){ setTimeout(function(){
-      if (key !== orbKey) return;
+    /* rAF 在某些内置浏览器里会被节流，星球就一直停在占位球；
+       再加一个定时器兜底，谁先到谁画，只画一次。 */
+    var drawn = false;
+    function drawOrb(){
+      if (drawn || key !== orbKey) return;
+      drawn = true;
       try {
-        var cv = window.RealPlanet.create(ringed ? 300 : 360, seed, type, ringed);
+        var cv = window.RealPlanet.create(ringed ? 240 : 264, seed, type, ringed); /* 尺寸压到够显示即可，逐像素渲染在手机上快一倍，星球早点出来 */
         cv.style.width = '100%'; cv.style.height = '100%';
         cv.setAttribute('aria-hidden','true');
         orbBody.innerHTML = ''; orbBody.appendChild(cv);
@@ -15247,7 +15299,9 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       } catch (e) {
         orb.classList.remove('is-loading'); orb.classList.add('no-real');
       }
-    }, 0); });
+    }
+    requestAnimationFrame(function(){ setTimeout(drawOrb, 0); });
+    setTimeout(drawOrb, 150);
   }
 
   function renderHero(){
@@ -15587,7 +15641,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
   function renderAll(){applyDecor();renderHero();renderDecorPanel();renderWall();renderStory();}
   function reload(notifyPosts){
     var c=cloud();if(!c||!state.id)return;
-    c.getVisitorSpace(state.id,null).then(function(res){
+    c.getVisitorSpace(state.id,(state.data&&state.data.planet)||null).then(function(res){
       state.data=res;
       if(!state.dirty){
         state.decor=decodeDecor(res.space&&res.space.theme);
@@ -16874,7 +16928,7 @@ body:not(.gated)>nav .nav-links .nav-door{flex:none}
   /* 捕获阶段拦截示例星球点击：先于旧的「打开我的空间（要登录）」处理 */
   document.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('[data-planet]') : null;
-    if (!btn) return;
+    if (!btn || !SAMPLES[btn.getAttribute('data-planet')]) return;
     e.preventDefault();
     e.stopPropagation();
     open(btn.getAttribute('data-planet'), btn);
