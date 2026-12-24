@@ -13137,6 +13137,7 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
      <button type="submit" class="vs-btn primary" id="vsEditSave">Save to the cloud</button>
      <button type="button" class="vs-btn" id="vsEditCancel">Cancel</button>
     </div>
+    <p class="vs-status" id="vsEditStatus" role="status" aria-live="polite"></p>
    </form>
    <p class="vs-status" id="vsStatus" role="status" aria-live="polite"></p>
   </article>
@@ -13151,11 +13152,12 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
     </select></label>
     <label><span data-vs-label="postTitle">Title</span><input id="vsPostTitle" maxlength="60"></label>
     <label><span data-vs-label="postContent">Content</span><textarea id="vsPostContent" maxlength="2000" rows="4" required></textarea></label>
-    <label><span data-vs-label="imageUrl">Image URL (https, optional)</span><input id="vsPostImage" type="url" maxlength="500" placeholder="https://"></label>
+    <label><span data-vs-label="imageUrl">Image URL (https, optional)</span><input id="vsPostImage" type="text" inputmode="url" maxlength="500" placeholder="https://"></label>
     <div class="vs-actions" style="margin-top:0">
      <button type="submit" class="vs-btn primary" id="vsPostSave">Publish post</button>
      <button type="button" class="vs-btn" id="vsPostCancel" hidden>Cancel edit</button>
     </div>
+    <p class="vs-status" id="vsPostStatus" role="status" aria-live="polite"></p>
    </form>
   </section>
   <section class="vs-panel" id="vsGuestPanel">
@@ -13181,7 +13183,8 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
    'vsEditForm','vsEditName','vsEditOwner','vsEditIntro','vsEditSave','vsEditCancel',
    'vsStatus','vsPostsTitle','vsPostsNote','vsPosts','vsPostForm','vsPostKind',
    'vsPostTitle','vsPostContent','vsPostImage','vsPostSave','vsPostCancel',
-   'vsGuestPanel','vsGuestTitle','vsGuestNote','vsGuestForm','vsGuestText','vsGuestSave'
+   'vsGuestPanel','vsGuestTitle','vsGuestNote','vsGuestForm','vsGuestText','vsGuestSave',
+   'vsEditStatus','vsPostStatus'
   ].forEach(function (id) { els[id] = document.getElementById(id); });
 
   var current = null, hint = null, editingPostId = null, busy = false, cloudTries = 0;
@@ -13266,15 +13269,20 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
              '这颗星球的主人还没有写介绍。'))
       : say('This coordinate has no keeper yet. Sign in and draw a planet in the Planet Archive — one person, one coordinate.',
             '这个坐标还没有主人。登录后去星球档案馆抽取——一人一颗，全网唯一。');
+    var previewing = root.dataset.preview === '1';
     els.vsCardBtn.hidden = !claimed;
-    els.vsEditBtn.hidden = !current.isOwner;
+    els.vsEditBtn.hidden = !current.isOwner || previewing;
     if (!current.isOwner) els.vsEditForm.hidden = true;
-    els.vsPostsNote.textContent = current.isOwner
+    els.vsPostsNote.textContent = previewing
+      ? say('Visitor preview — read-only. Exit the preview in the decoration panel to keep editing.',
+            '访客预览中，只读。在装修面板退出预览后才能继续编辑。')
+      : current.isOwner
       ? say('These posts are public and saved in the cloud. Only you can edit them.',
             '这些帖子公开显示并保存在云端，只有你能编辑。')
       : say('Public posts from the keeper of this planet.', '这颗星球主人公开发布的帖子。');
     renderPosts();
-    els.vsPostForm.hidden = !current.isOwner;
+    els.vsPostForm.hidden = !current.isOwner || previewing;
+    if (previewing) els.vsEditForm.hidden = true;
     els.vsGuestPanel.hidden = !claimed || current.isOwner;
     els.vsGuestNote.textContent = say(
       'Your sentence goes to the galaxy guestbook and appears after review (10–300 characters). Sign-in required.',
@@ -13355,7 +13363,22 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
     });
   }
 
-  function setStatus(text) { els.vsStatus.textContent = text || ''; }
+  function setStatus(text) {
+    els.vsStatus.textContent = text || '';
+    if (els.vsEditStatus) els.vsEditStatus.textContent = text || '';
+    if (els.vsPostStatus) els.vsPostStatus.textContent = text || '';
+  }
+  function ownerGate() {
+    var c = cloud();
+    if (!c) { setStatus(say('Still connecting to the cloud — try again in a moment.', '正在连接云端，请稍后再点一次。')); return null; }
+    if (busy) { setStatus(say('The previous action is still saving — wait for it to finish, then tap again.', '上一项还在保存中，等它完成后再点。')); return null; }
+    if (!current || !current.isOwner) {
+      setStatus(say('Only the signed-in keeper of this planet can do this.', '只有登录的主人才能这样做。'));
+      if (!c.isLoggedIn()) c.openLogin();
+      return null;
+    }
+    return c;
+  }
 
   function refresh() {
     var c = cloud();
@@ -13363,15 +13386,17 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
       if (cloudTries++ < 30) setTimeout(refresh, 300);
       else setStatus(say('The cloud could not be reached. Please refresh.',
         '连不上云端，请刷新重试。'));
-      return;
+      return Promise.resolve(null);
     }
     var id = hint && hint.id;
-    if (!id) return;
-    c.getVisitorSpace(id, hint).then(function (res) {
+    if (!id) return Promise.resolve(null);
+    return c.getVisitorSpace(id, hint).then(function (res) {
       current = res;
       render();
+      return res;
     }).catch(function (err) {
       setStatus(c.friendlyError(err));
+      return null;
     });
   }
 
@@ -13422,7 +13447,7 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   });
 
   els.vsEditBtn.addEventListener('click', function () {
-    if (!current || !current.isOwner) return;
+    if (!ownerGate()) return;
     els.vsEditName.value = current.planet.name === '未命名星球' ? '' : (current.planet.name || '');
     els.vsEditOwner.value = current.planet.owner === '星河旅人' ? '' : (current.planet.owner || '');
     els.vsEditIntro.value = (current.space && current.space.intro) || '';
@@ -13433,18 +13458,18 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
 
   els.vsEditForm.addEventListener('submit', function (e) {
     e.preventDefault();
-    var c = cloud();
-    if (!c || !current || !current.isOwner || busy) return;
+    var c = ownerGate();
+    if (!c) return;
     var name = els.vsEditName.value.trim();
     var owner = els.vsEditOwner.value.trim();
     var intro = els.vsEditIntro.value.trim();
-    if (!name) { els.vsEditName.focus(); return; }
-    if (!owner) { els.vsEditOwner.focus(); return; }
+    if (!name) { setStatus(say('Give your planet a name first.', '先给星球起个名字。')); els.vsEditName.focus(); return; }
+    if (!owner) { setStatus(say('Fill in the keeper name first.', '先填主人名字。')); els.vsEditOwner.focus(); return; }
     busy = true;
     els.vsEditSave.disabled = true;
     setStatus(say('Saving to the cloud…', '正在保存到云端…'));
     c.saveMySpace({ planetId: current.planet.id, name: name, intro: intro, owner: owner, bio: intro })
-      .then(function () {
+      .then(function (res) {
         current.planet.name = name;
         current.planet.owner = owner;
         current.space = current.space || { planet_id: current.planet.id };
@@ -13452,8 +13477,11 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
         current.space.intro = intro || null;
         els.vsEditForm.hidden = true;
         render();
-        setStatus(say('Saved to the cloud. Visitors now see the updated space.',
-          '已保存到云端，访客看到的已经是最新空间。'));
+        setStatus(res && res.profileError
+          ? say('Planet name and introduction saved; the keeper name could not be saved yet: ',
+              '星球名称和介绍已保存，主人名字暂时没存上：') + c.friendlyError(res.profileError)
+          : say('Saved to the cloud. Visitors now see the updated space.',
+              '已保存到云端，访客看到的已经是最新空间。'));
         try {
           window.dispatchEvent(new CustomEvent('aidh:my-state', {
             detail: { planet: current.planet, loggedIn: true }
@@ -13492,23 +13520,37 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
 
   els.vsPostForm.addEventListener('submit', function (e) {
     e.preventDefault();
-    var c = cloud();
-    if (!c || !current || !current.isOwner || busy) return;
+    var c = ownerGate();
+    if (!c) return;
     var content = els.vsPostContent.value.trim();
-    if (!content) { els.vsPostContent.focus(); return; }
+    if (!content) { setStatus(say('Write something first, then publish.', '先写点内容再发布。')); els.vsPostContent.focus(); return; }
+    var imageUrl = els.vsPostImage.value.trim();
+    if (imageUrl && !/^https:\/\/[^\s"'<>]+$/.test(imageUrl)) {
+      setStatus(say('The image link must start with https:// — or clear it and publish without a picture.',
+        '图片链接要以 https:// 开头；也可以清空它，先发文字。'));
+      els.vsPostImage.focus(); return;
+    }
     var payload = { kind: els.vsPostKind.value, title: els.vsPostTitle.value.trim(),
-      content: content, imageUrl: els.vsPostImage.value.trim() };
+      content: content, imageUrl: imageUrl };
     busy = true;
     els.vsPostSave.disabled = true;
     setStatus(say('Saving post to the cloud…', '正在把帖子保存到云端…'));
     var req = editingPostId
       ? c.updateSpacePost(editingPostId, payload)
       : c.createSpacePost(current.planet.id, payload);
-    req.then(function () {
-      resetComposer();
-      setStatus(say('Post saved. It is now public in your space.',
-        '帖子已保存，正在你的空间公开显示。'));
-      refresh();
+    req.then(function (row) {
+      var savedId = row && row.id;
+      return refresh().then(function (res) {
+        var kept = !savedId || (res && (res.posts || []).some(function (x) { return x.id === savedId; }));
+        if (kept) {
+          resetComposer();
+          setStatus(say('Post saved to the cloud and read back — refresh-safe, visitors can see it.',
+            '帖子已存云端并回读确认，刷新不会丢，访客能看到。'));
+        } else {
+          setStatus(say('The cloud accepted the post but it did not read back. Your text is kept below — tap publish again, or tell the site owner.',
+            '云端收下了帖子但回读不到。你的文字还留着，再点一次发布；还不行请告诉站长。'));
+        }
+      });
     }).catch(function (err) {
       setStatus(c.friendlyError(err));
       if (err && /LOGIN_REQUIRED/.test(String(err.message || ''))) c.openLogin();
@@ -13534,7 +13576,14 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   els.vsGuestForm.addEventListener('submit', function (e) {
     e.preventDefault();
     var c = cloud();
-    if (!c || !current || !current.planet || busy) return;
+    if (!c || !current || !current.planet) {
+      setStatus(say('Still loading this planet — try again in a moment.', '这颗星球还在加载，请稍后再点。'));
+      return;
+    }
+    if (busy) {
+      setStatus(say('The previous action is still saving — wait for it to finish, then tap again.', '上一项还在保存中，等它完成后再点。'));
+      return;
+    }
     if (!c.isLoggedIn()) { c.openLogin(); return; }
     var text = els.vsGuestText.value.trim();
     var prefix = say('For planet ' + pad(current.planet.id) + ' “' + planetName() + '”: ',
@@ -13563,6 +13612,9 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
 
   window.addEventListener('aidh:auth', function () {
     if (root.classList.contains('open')) refresh();
+  });
+  window.addEventListener('aidh:space-preview', function () {
+    if (root.classList.contains('open') && current) render();
   });
   document.querySelectorAll('.lang-switch button').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -13794,9 +13846,12 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   function friendlyError(err) {
     var text = String((err && err.message) || err || '');
     var code = String((err && err.code) || '');
-    if (/LOGIN_REQUIRED/.test(text) || code === '42501' ||
-        ((err && err.status === 401) && !/api key|apikey|invalid.*key/i.test(text)))
+    if (/LOGIN_REQUIRED/.test(text) ||
+        ((err && err.status === 401) && code !== '42501' && !/api key|apikey|invalid.*key/i.test(text)))
       return say('Please sign in with an email code first.', '请先用邮箱验证码登录。');
+    if (code === '42501' || /permission denied/i.test(text))
+      return say('The cloud refused this write (permission denied, 42501). You are signed in, so this is a cloud grant/policy issue — please tell the site owner. [' + clean(text, 120) + ']',
+        '云端拒绝了这次写入（permission denied，42501）。你已经登录，这是云端权限/策略问题，请告诉站长。[' + clean(text, 120) + ']');
     if (/MESSAGE_REQUIRED/.test(text))
       return say('To draw again, leave a 10–300 character message first; your old planet returns to the galaxy.',
         '再次抽取前，先留下 10–300 字星河留言，旧星球会被收回。');
@@ -13812,9 +13867,9 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
     if (/expired|invalid.*(token|otp|code)|Token has expired/i.test(text))
       return say('That code is wrong or has expired. Send a new one and try again.',
         '验证码不对或已过期，请重新发送再试。');
-    if (/SPACE_NOT_FOUND|SPACE_NO_PLANET/.test(text))
-      return say('Your planet space could not be found in the cloud. Refresh and try again.',
-        '云端没找到你的星球空间，请刷新后再试。');
+    if (/SPACE_NOT_FOUND|SPACE_NO_PLANET|POST_NOT_SAVED|PROFILE_NOT_FOUND/.test(text))
+      return say('The cloud did not write this (no row changed — not the owner, or a cloud permission is missing). Refresh, sign in again, and tell the site owner if it persists. [' + clean(text, 80) + ']',
+        '云端没有写入（没有行被修改——可能不是主人，或云端少了一条权限）。请刷新、重新登录；还不行请告诉站长。[' + clean(text, 80) + ']');
     if (/DRAW_NO_PLANET_RETURNED/.test(text))
       return say('The draw went through but the planet number could not be confirmed. Refresh the page to find it.',
         '抽取已提交，但没确认到星球编号，请刷新页面找回。');
@@ -14019,12 +14074,14 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
       var planetId = Number(opts.planetId);
       if (!planetId) throw new Error('SPACE_NO_PLANET');
       var jobs = [];
+      var spaceJobIndex = -1, profileJobIndex = -1;
       var spaceBody = {};
       if (opts.name != null) spaceBody.title = clean(opts.name, 40);
       if (opts.intro != null) spaceBody.intro = clean(opts.intro, 500) || null;
       if (opts.theme != null) spaceBody.theme = clean(opts.theme, 600) || 'starlight';
       if (opts.coverUrl !== undefined) spaceBody.cover_url = /^https:\/\//.test(clean(opts.coverUrl,500)) ? clean(opts.coverUrl,500) : null;
       if (Object.keys(spaceBody).length) {
+        spaceJobIndex = jobs.length;
         jobs.push(api('/rest/v1/spaces?planet_id=eq.' + planetId, {
           method: 'PATCH', body: spaceBody,
           headers: { 'Prefer': 'return=representation' }
@@ -14037,6 +14094,7 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
       if (opts.owner != null && clean(opts.owner, 30)) profileBody.display_name = clean(opts.owner, 30);
       if (opts.bio != null) profileBody.bio = clean(opts.bio, 300) || null;
       if (Object.keys(profileBody).length) {
+        profileJobIndex = jobs.length;
         jobs.push(api('/rest/v1/profiles?id=eq.' + encodeURIComponent(user.id), {
           method: 'PATCH', body: profileBody,
           headers: { 'Prefer': 'return=representation' }
@@ -14046,7 +14104,22 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
         }));
       }
       if (!jobs.length) throw new Error('SPACE_NOTHING_TO_SAVE');
-      return Promise.all(jobs);
+      /* spaces 与 profiles 分开结算：一边失败不能掩盖另一边已存上
+         （曾出现标题存上了、主人名没存上，整体却只报失败）。 */
+      return Promise.all(jobs.map(function (job) {
+        return job.then(function (row) { return { ok: true, row: row }; },
+                        function (err) { return { ok: false, error: err }; });
+      })).then(function (settled) {
+        var spaceRes = spaceJobIndex >= 0 ? settled[spaceJobIndex] : null;
+        var profileRes = profileJobIndex >= 0 ? settled[profileJobIndex] : null;
+        if (spaceRes && !spaceRes.ok) throw spaceRes.error;
+        if (!spaceRes && profileRes && !profileRes.ok) throw profileRes.error;
+        return {
+          space: spaceRes ? spaceRes.row : null,
+          profile: profileRes && profileRes.ok ? profileRes.row : null,
+          profileError: profileRes && !profileRes.ok ? profileRes.error : null
+        };
+      });
     }).then(function (results) {
       refreshPlanets();
       return results;
@@ -14246,6 +14319,12 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   }
 
   function decodePhoto(file) {
+    var work = decodePhotoInner(file);
+    return Promise.race([work, new Promise(function (resolve, reject) {
+      setTimeout(function () { reject(new Error('PHOTO_DECODE')); }, 20000);
+    })]);
+  }
+  function decodePhotoInner(file) {
     if ('createImageBitmap' in window) {
       return createImageBitmap(file).then(function (bmp) {
         return { source: bmp, width: bmp.width, height: bmp.height,
@@ -15235,7 +15314,27 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
   lightbox.addEventListener('click', function(e){if(e.target===lightbox)closeLb();});
   document.addEventListener('keydown', function(e){if(e.key==='Escape')closeLb();});
 
-  var state = { id:null, data:null, decor:Object.assign({},DEFAULTS), cover:'', dirty:false, preview:false, busy:false };
+  var state = { id:null, data:null, decor:Object.assign({},DEFAULTS), cover:'', dirty:false, preview:false, busy:false,
+    drafts:{wallCaption:'',wallUrl:'',storyTitle:'',storyBody:''},
+    statusMsg:{decor:'',wall:'',story:''} };
+  function panelStatus(which, text) {
+    state.statusMsg[which] = text || '';
+    var panel = which === 'decor' ? decorPanel : which === 'wall' ? wallPanel : storyPanel;
+    var st = panel.querySelector('.vs-status');
+    if (st) st.textContent = state.statusMsg[which];
+    if (which === 'decor' && decorRefs.status) decorRefs.status.textContent = state.statusMsg.decor;
+  }
+  function busyGate(which) {
+    var c = cloud();
+    if (!c) { panelStatus(which, say('Still connecting to the cloud — try again in a moment.', '正在连接云端，请稍后再点一次。')); return null; }
+    if (state.busy) { panelStatus(which, say('The previous action is still saving — wait for it to finish, then tap again.', '上一项还在保存中，等它完成后再点。')); return null; }
+    if (!state.id || !(state.data && state.data.isOwner)) {
+      panelStatus(which, say('Only the signed-in keeper of this planet can do this.', '只有登录的主人才能这样做。'));
+      if (!c.isLoggedIn()) c.openLogin();
+      return null;
+    }
+    return c;
+  }
 
   function applyDecor(){
     var d = state.decor, t = THEMES[d.theme] || THEMES.starlight;
@@ -15355,7 +15454,8 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     if(isOwner){
       var form=el('form','vs-form');
       var capL=el('label');capL.appendChild(el('span',null,say('Caption (optional)','照片说明（可选）')));
-      var capI=document.createElement('input');capI.maxLength=120;
+      var capI=document.createElement('input');capI.maxLength=120;capI.value=state.drafts.wallCaption;
+      capI.addEventListener('input',function(){state.drafts.wallCaption=capI.value;});
       capI.placeholder=say('A line about this moment','给这个瞬间留一句话');capL.appendChild(capI);
       /* direct upload from the phone album -> space-photos/{uid}/... */
       var upBox=el('div','vs-upload');
@@ -15370,23 +15470,25 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       var queue=el('div','vs-upload-queue');queue.hidden=true;
       var divider=el('div','vs-divider',say('or paste an image link','或贴图片链接'));
       var urlL=el('label');urlL.appendChild(el('span',null,say('Image link (https)','图片链接（https）')));
-      var urlI=document.createElement('input');urlI.type='url';urlI.maxLength=500;urlI.placeholder='https://…';
+      var urlI=document.createElement('input');urlI.type='text';urlI.inputMode='url';urlI.maxLength=500;urlI.placeholder='https://…';urlI.value=state.drafts.wallUrl;
       urlL.appendChild(urlI);
       var prev=document.createElement('img');prev.alt='';prev.hidden=true;
       prev.style.cssText='width:100%;max-height:260px;object-fit:cover;border-radius:14px';
-      urlI.addEventListener('input',function(){var u=escUrl(urlI.value);prev.hidden=!u;if(u)prev.src=u;});
+      urlI.addEventListener('input',function(){state.drafts.wallUrl=urlI.value;var u=escUrl(urlI.value);prev.hidden=!u;if(u)prev.src=u;});
+      if(escUrl(urlI.value)){prev.hidden=false;prev.src=escUrl(urlI.value);}
       var btn=el('button','vs-btn primary',say('Pin link to photo wall','贴链接到照片墙'));btn.type='submit';
       var st=el('p','vs-status');st.setAttribute('role','status');st.setAttribute('aria-live','polite');
+      st.textContent=state.statusMsg.wall;
       form.appendChild(capL);form.appendChild(upBox);form.appendChild(queue);
       form.appendChild(divider);form.appendChild(urlL);form.appendChild(prev);
       form.appendChild(btn);form.appendChild(st);
 
       function setBusy(on){state.busy=on;upBtn.disabled=on;btn.disabled=on;}
       function uploadFiles(fileList){
-        var c=cloud();if(!c||state.busy)return;
+        var c=busyGate('wall');if(!c)return;
         var files=Array.prototype.slice.call(fileList||[])
           .filter(function(f){return f&&(/^image\//.test(f.type||'')||/\.(heic|heif)$/i.test(f.name||''));});
-        if(!files.length){st.textContent=say('Please pick a photo (JPG, PNG, WebP or GIF).','请选择照片文件（JPG、PNG、WebP 或 GIF）。');return;}
+        if(!files.length){panelStatus('wall',say('Please pick a photo (JPG, PNG, WebP or GIF).','请选择照片文件（JPG、PNG、WebP 或 GIF）。'));return;}
         var capped=files.length>9;files=files.slice(0,9);
         var caption=capI.value.trim();
         queue.innerHTML='';queue.hidden=false;
@@ -15412,7 +15514,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
             return c.uploadSpacePhoto(it.file).then(function(up){
               return c.createSpacePost(state.id,{kind:'photo',title:caption,
                 content:caption||say('A moment on my planet','我星球上的一个瞬间'),
-                imageUrl:up.url}).catch(function(err){
+                imageUrl:up.url}).then(function(row){ it.postId=row&&row.id; return row; }).catch(function(err){
                   /* post failed: remove the orphaned upload, then report */
                   return c.deleteSpacePhoto(up.path).catch(function(){}).then(function(){throw err;});
                 });
@@ -15428,14 +15530,27 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
         chain.then(function(){
           setBusy(false);
           items.forEach(function(it){if(it.objUrl)URL.revokeObjectURL(it.objUrl);});
+          var msg;
           if(doneCount&&!failCount)
-            st.textContent=say('Pinned to your photo wall. Visitors can see it now.','贴好啦，访客现在就能在照片墙看到。');
+            msg=say('Pinned to your photo wall. Visitors can see it now.','贴好啦，访客现在就能在照片墙看到。');
           else if(doneCount)
-            st.textContent=say(doneCount+' photo(s) pinned, '+failCount+' failed: ',
+            msg=say(doneCount+' photo(s) pinned, '+failCount+' failed: ',
               '贴好 '+doneCount+' 张，'+failCount+' 张没传上：')+c.friendlyError(lastErr);
           else
-            st.textContent=c.friendlyError(lastErr);
-          if(doneCount)setTimeout(function(){reload(true);},900);
+            msg=c.friendlyError(lastErr);
+          panelStatus('wall',msg);
+          if(doneCount){
+            var wantIds=items.map(function(it){return it.postId;}).filter(Boolean);
+            setTimeout(function(){
+              reload(true).then(function(res){
+                var kept=wantIds.every(function(pid){
+                  return res&&(res.posts||[]).some(function(x){return x.id===pid;});});
+                panelStatus('wall',kept
+                  ? say('Pinned and read back from the cloud — refresh-safe.','贴好啦，已从云端回读确认，刷新不会丢。')
+                  : say('Uploaded, but the photo did not read back from the cloud. Please tell the site owner.','传上去了，但从云端回读不到照片，请告诉站长。'));
+              });
+            },600);
+          }
         });
       }
       upBtn.addEventListener('click',function(){if(!state.busy)fileI.click();});
@@ -15453,13 +15568,21 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       });
 
       form.addEventListener('submit',function(e){
-        e.preventDefault();var c=cloud();var u=escUrl(urlI.value);
-        if(!c||state.busy)return;
-        if(!u){st.textContent=say('Please paste a valid https image link, or pick a photo above.','请贴一个有效的 https 图片链接，或点上方按钮从相册选图。');urlI.focus();return;}
-        setBusy(true);st.textContent=say('Saving to the cloud…','正在保存到云端…');
+        e.preventDefault();var u=escUrl(urlI.value);
+        var c=busyGate('wall');if(!c)return;
+        if(!u){panelStatus('wall',say('Please paste a valid https image link, or pick a photo above.','请贴一个有效的 https 图片链接，或点上方按钮从相册选图。'));urlI.focus();return;}
+        setBusy(true);panelStatus('wall',say('Saving to the cloud…','正在保存到云端…'));
         c.createSpacePost(state.id,{kind:'photo',title:capI.value.trim(),content:capI.value.trim()||say('A moment on my planet','我星球上的一个瞬间'),imageUrl:u})
-        .then(function(){st.textContent=say('Pinned. Visitors can see it now.','贴好啦，访客现在就能看到。');setTimeout(function(){reload(true);},600);})
-        .catch(function(err){st.textContent=c.friendlyError(err);})
+        .then(function(row){
+          state.drafts.wallUrl='';state.drafts.wallCaption='';
+          return reload(true).then(function(res){
+            var kept=!row||!row.id||(res&&(res.posts||[]).some(function(x){return x.id===row.id;}));
+            panelStatus('wall',kept
+              ? say('Pinned and read back from the cloud — refresh-safe.','贴好啦，已从云端回读确认，刷新不会丢。')
+              : say('Saved, but the photo did not read back from the cloud. Please tell the site owner.','保存了，但从云端回读不到照片，请告诉站长。'));
+          });
+        })
+        .catch(function(err){panelStatus('wall',c.friendlyError(err));})
         .then(function(){setBusy(false);});
       });
       wallPanel.appendChild(form);
@@ -15489,19 +15612,31 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     if(isOwner){
       var form=el('form','vs-form');
       var tL=el('label');tL.appendChild(el('span',null,say('Story title','故事标题')));
-      var tI=document.createElement('input');tI.maxLength=60;tL.appendChild(tI);
+      var tI=document.createElement('input');tI.maxLength=60;tI.value=state.drafts.storyTitle;
+      tI.addEventListener('input',function(){state.drafts.storyTitle=tI.value;});tL.appendChild(tI);
       var cL=el('label');cL.appendChild(el('span',null,say('Your story','你的故事')));
-      var cI=document.createElement('textarea');cI.maxLength=2000;cI.rows=5;cI.required=true;cL.appendChild(cI);
+      var cI=document.createElement('textarea');cI.maxLength=2000;cI.rows=5;cI.value=state.drafts.storyBody;
+      cI.addEventListener('input',function(){state.drafts.storyBody=cI.value;});cL.appendChild(cI);
       var btn=el('button','vs-btn primary',say('Publish story','发布故事'));btn.type='submit';
-      var st=el('p','vs-status');st.setAttribute('role','status');
+      var st=el('p','vs-status');st.setAttribute('role','status');st.setAttribute('aria-live','polite');
+      st.textContent=state.statusMsg.story;
       form.appendChild(tL);form.appendChild(cL);form.appendChild(btn);form.appendChild(st);
       form.addEventListener('submit',function(e){
-        e.preventDefault();var c=cloud();if(!c||state.busy)return;
-        if(!cI.value.trim()){cI.focus();return;}
-        state.busy=true;btn.disabled=true;st.textContent=say('Saving to the cloud…','正在保存到云端…');
+        e.preventDefault();
+        var c=busyGate('story');if(!c)return;
+        if(!cI.value.trim()){panelStatus('story',say('Write your story first, then publish.','先写故事再发布。'));cI.focus();return;}
+        state.busy=true;btn.disabled=true;panelStatus('story',say('Saving to the cloud…','正在保存到云端…'));
         c.createSpacePost(state.id,{kind:'story',title:tI.value.trim(),content:cI.value.trim(),imageUrl:''})
-        .then(function(){st.textContent=say('Published. Visitors can read it now.','发布啦，访客现在就能读到。');reload(true);})
-        .catch(function(err){st.textContent=c.friendlyError(err);})
+        .then(function(row){
+          return reload(true).then(function(res){
+            var kept=!row||!row.id||(res&&(res.posts||[]).some(function(x){return x.id===row.id;}));
+            if(kept){state.drafts.storyTitle='';state.drafts.storyBody='';renderStory();}
+            panelStatus('story',kept
+              ? say('Published and read back from the cloud — refresh-safe.','发布啦，已从云端回读确认，刷新不会丢。')
+              : say('Saved, but the story did not read back from the cloud. Your text is kept — tap publish again, or tell the site owner.','保存了，但从云端回读不到故事。文字还留着，再点一次发布；还不行请告诉站长。'));
+          });
+        })
+        .catch(function(err){panelStatus('story',c.friendlyError(err));})
         .then(function(){state.busy=false;btn.disabled=false;});
       });
       storyPanel.appendChild(form);
@@ -15516,7 +15651,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       b.dataset.key=key;b.dataset.value=k;
       b.setAttribute('aria-pressed',String(state.decor[key]===k));
       b.addEventListener('click',function(){
-        state.decor[key]=k;state.dirty=true;applyDecor();syncDecorPanel();renderHero();});
+        state.decor[key]=k;state.dirty=true;applyDecor();syncPressed();renderHero();markDirty();});
       row.appendChild(b);
     });
     g.appendChild(row);return g;
@@ -15535,18 +15670,18 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     if(state.preview){
       var exit=el('button','vs-btn primary',say('Exit visitor preview','退出访客预览'));exit.type='button';
       exit.style.marginTop='16px';
-      exit.addEventListener('click',function(){state.preview=false;renderAll();});
+      exit.addEventListener('click',function(){setPreview(false);renderAll();});
       decorPanel.appendChild(exit);return;
     }
     var g1=el('div','vs-decor-group');g1.appendChild(el('p',null,say('Theme colour','主题色')));
     var sw=el('div','vs-swatches with-labels');
     Object.keys(THEMES).forEach(function(k){
-      var t=THEMES[k];var b=el('button','vs-swatch');b.type='button';
+      var t=THEMES[k];var b=el('button','vs-swatch');b.type='button';b.dataset.themeKey=k;
       b.style.background='linear-gradient(140deg,'+t.accent+','+t.accent2+' 70%,'+t.bg[1]+')';
       b.setAttribute('aria-pressed',String(state.decor.theme===k));
       b.setAttribute('aria-label',t.label[zh()?1:0]);b.title=t.label[zh()?1:0];
       b.appendChild(el('span',null,t.label[zh()?1:0]));
-      b.addEventListener('click',function(){state.decor.theme=k;state.dirty=true;applyDecor();syncDecorPanel();renderHero();});
+      b.addEventListener('click',function(){state.decor.theme=k;state.dirty=true;applyDecor();syncPressed();renderHero();markDirty();});
       sw.appendChild(b);
     });
     g1.appendChild(sw);decorPanel.appendChild(g1);
@@ -15566,7 +15701,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     tagsI.addEventListener('input',function(){state.decor.tags=tagsI.value;state.dirty=true;applyDecor();markDirty();});
     tagsL.appendChild(tagsI);grid.appendChild(tagsL);
     var coverL=el('label');coverL.appendChild(el('span',null,say('Cover image link (https, optional)','封面图链接（https，可选）')));
-    var coverI=document.createElement('input');coverI.type='url';coverI.maxLength=500;coverI.value=state.cover||'';
+    var coverI=document.createElement('input');coverI.type='text';coverI.inputMode='url';coverI.maxLength=500;coverI.value=state.cover||'';
     coverI.placeholder='https://…';
     coverI.addEventListener('input',function(){state.cover=coverI.value.trim();state.dirty=true;applyDecor();markDirty();});
     coverL.appendChild(coverI);grid.appendChild(coverL);
@@ -15576,9 +15711,10 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     accentI.value=/^#[0-9a-f]{6}$/i.test(state.decor.accent||'')?state.decor.accent:(THEMES[state.decor.theme]||THEMES.starlight).accent;
     accentI.addEventListener('input',function(){state.decor.accent=accentI.value;state.dirty=true;applyDecor();markDirty();});
     var accentReset=el('button','vs-chip',say('Use theme colour','用主题色'));accentReset.type='button';
-    accentReset.addEventListener('click',function(){state.decor.accent='';state.dirty=true;applyDecor();syncDecorPanel();});
+    accentReset.addEventListener('click',function(){state.decor.accent='';state.dirty=true;applyDecor();syncPressed();markDirty();});
     accentRow.appendChild(accentI);accentRow.appendChild(accentReset);accentL.appendChild(accentRow);grid.appendChild(accentL);
     decorPanel.appendChild(grid);
+    decorRefs.motto=mottoI;decorRefs.tags=tagsI;decorRefs.cover=coverI;decorRefs.accent=accentI;
     var actions=el('div','vs-actions');
     var save=el('button','vs-btn primary',say('Save decoration to the cloud','保存装修到云端'));save.type='button';
     var shuffle=el('button','vs-btn',say('Surprise me','随机搭配'));shuffle.type='button';
@@ -15588,60 +15724,91 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
     decorPanel.appendChild(actions);
     var st=el('p','vs-status');st.setAttribute('role','status');st.setAttribute('aria-live','polite');
     decorPanel.appendChild(st);decorRefs.status=st;decorRefs.save=save;
-    markDirty();
+    st.textContent=state.statusMsg.decor;
+    if(state.dirty&&!state.statusMsg.decor)markDirty();
     shuffle.addEventListener('click',function(){
       function pick(o){var ks=Object.keys(o);return ks[Math.floor(Math.random()*ks.length)];}
       state.decor.theme=pick(THEMES);state.decor.ambience=pick(AMBIENCE);
       state.decor.planet=pick(PLANET);state.decor.card=pick(CARD);state.decor.posts=pick(POSTS);
-      state.decor.accent='';state.dirty=true;applyDecor();syncDecorPanel();renderHero();
+      state.decor.accent='';state.dirty=true;applyDecor();syncPressed();renderHero();markDirty();
     });
     reset.addEventListener('click',function(){
       var keep={motto:state.decor.motto,tags:state.decor.tags};
       state.decor=Object.assign({},DEFAULTS,keep);state.cover='';state.dirty=true;
-      applyDecor();syncDecorPanel();renderHero();
+      if(decorRefs.cover)decorRefs.cover.value='';
+      applyDecor();syncPressed();renderHero();markDirty();
     });
-    preview.addEventListener('click',function(){state.preview=true;renderAll();root.scrollTop=0;});
+    preview.addEventListener('click',function(){setPreview(true);renderAll();root.scrollTop=0;});
     save.addEventListener('click',saveDecor);
   }
+  function setPreview(on){
+    state.preview=!!on;
+    if(on)root.dataset.preview='1';else delete root.dataset.preview;
+    try{window.dispatchEvent(new CustomEvent('aidh:space-preview',{detail:{preview:state.preview}}));}catch(e){}
+  }
+  function syncPressed(){
+    decorPanel.querySelectorAll('.vs-swatch').forEach(function(b){
+      b.setAttribute('aria-pressed',String(state.decor.theme===b.dataset.themeKey));});
+    decorPanel.querySelectorAll('.vs-chip[data-key]').forEach(function(b){
+      b.setAttribute('aria-pressed',String(state.decor[b.dataset.key]===b.dataset.value));});
+    if(decorRefs.accent)decorRefs.accent.value=/^#[0-9a-f]{6}$/i.test(state.decor.accent||'')
+      ? state.decor.accent : (THEMES[state.decor.theme]||THEMES.starlight).accent;
+  }
   function markDirty(){
-    if(decorRefs.status)decorRefs.status.innerHTML='';
-    if(decorRefs.status&&state.dirty){
-      var s=el('span','vs-unsaved',say('Unsaved changes — visitors still see the last saved look.','有未保存的装修，访客看到的还是上次保存的样子。'));
-      decorRefs.status.appendChild(s);
-    }
+    if(state.dirty)panelStatus('decor',say('Unsaved changes — visitors still see the last saved look. Tap “Save decoration to the cloud”.',
+      '有未保存的装修，访客看到的还是上次保存的样子。点「保存装修到云端」保存。'));
   }
   function syncDecorPanel(){renderDecorPanel();}
-  function setDecorStatus(text){if(decorRefs.status)decorRefs.status.textContent=text;}
+  function setDecorStatus(text){panelStatus('decor',text);}
 
   function saveDecor(){
-    var c=cloud();if(!c||state.busy||!state.id)return;
+    var c=busyGate('decor');if(!c)return;
     var cover=state.cover?escUrl(state.cover):'';
-    if(state.cover&&!cover){setDecorStatus(say('Cover must be a valid https image link.','封面图请填有效的 https 图片链接。'));return;}
+    if(state.cover&&!cover){setDecorStatus(say('Cover must be a valid https image link, or clear it.','封面图请填有效的 https 图片链接，或清空它。'));return;}
     state.busy=true;if(decorRefs.save)decorRefs.save.disabled=true;
     setDecorStatus(say('Saving decoration to the cloud…','正在把装修保存到云端…'));
     var full=encodeDecor(state.decor);
-    function done(msg){state.dirty=false;setDecorStatus(msg);reload(false);}
+    function degradable(err){
+      /* Only permission/validation rejections are worth a degraded retry;
+         network, timeout and login failures would just repeat slowly. */
+      return err&&(String(err.code||'')==='42501'||err.status===400||err.status===403||
+        /permission denied|check constraint|violates/i.test(String(err.message||'')));
+    }
+    function done(msg, expectTheme, expectCover){
+      state.dirty=false;
+      return reload(false).then(function(res){
+        var sp=res&&res.space;
+        var kept=!!sp&&sp.theme===expectTheme&&(sp.cover_url||'')===(expectCover||'');
+        setDecorStatus(kept
+          ? msg+' '+say('(Read back from the cloud — refresh-safe.)','（已从云端回读确认，刷新不会丢。）')
+          : say('The cloud accepted the save but the decoration did not read back. Please tell the site owner.',
+              '云端收下了保存，但装修回读不到，请告诉站长。'));
+      });
+    }
     c.saveMySpace({planetId:state.id,theme:full,coverUrl:cover})
-    .then(function(){done(say('Saved to the cloud. Every visitor now sees your decorated space.','装修已保存到云端，每位访客打开看到的都是这个样子。'));})
-    .catch(function(){
+    .then(function(){return done(say('Saved to the cloud. Every visitor now sees your decorated space.','装修已保存到云端，每位访客打开看到的都是这个样子。'),full,cover);})
+    .catch(function(err){
+      if(!degradable(err))throw err;
       /* theme/cover columns may be grant- or check-limited: degrade honestly */
       return c.saveMySpace({planetId:state.id,theme:state.decor.theme,coverUrl:cover})
-      .then(function(){done(say('Theme colour and cover saved. Finer decoration needs one cloud permission update.','主题色和封面已存云端，更细的装修还差云端一条权限。'));})
-      .catch(function(){
+      .then(function(){return done(say('Theme colour and cover saved. Finer decoration needs one cloud permission update.','主题色和封面已存云端，更细的装修还差云端一条权限。'),state.decor.theme,cover);})
+      .catch(function(err2){
+        if(!degradable(err2))throw err2;
         return c.saveMySpace({planetId:state.id,theme:state.decor.theme})
-        .then(function(){done(say('Theme colour saved to the cloud; cover could not be saved yet.','主题色已存云端，封面暂时存不上。'));})
-        .catch(function(err){
-          setDecorStatus(say('Decoration could not be saved to the cloud yet: ','装修暂时没存上云端：')+c.friendlyError(err));
-        });
+        .then(function(){return done(say('Theme colour saved to the cloud; cover could not be saved yet.','主题色已存云端，封面暂时存不上。'),state.decor.theme,(state.data&&state.data.space&&state.data.space.cover_url)||'');});
       });
+    })
+    .catch(function(err){
+      setDecorStatus(say('Decoration could not be saved to the cloud yet: ','装修暂时没存上云端：')+c.friendlyError(err));
+      if(err&&/LOGIN_REQUIRED/.test(String(err.message||'')))c.openLogin();
     })
     .then(function(){state.busy=false;if(decorRefs.save)decorRefs.save.disabled=false;});
   }
 
   function renderAll(){applyDecor();renderHero();renderDecorPanel();renderWall();renderStory();}
   function reload(notifyPosts){
-    var c=cloud();if(!c||!state.id)return;
-    c.getVisitorSpace(state.id,(state.data&&state.data.planet)||null).then(function(res){
+    var c=cloud();if(!c||!state.id)return Promise.resolve(null);
+    return c.getVisitorSpace(state.id,(state.data&&state.data.planet)||null).then(function(res){
       state.data=res;
       if(!state.dirty){
         state.decor=decodeDecor(res.space&&res.space.theme);
@@ -15649,7 +15816,8 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       }
       renderAll();
       if(notifyPosts){try{window.dispatchEvent(new CustomEvent('aidh:auth',{detail:{}}));}catch(e){}}
-    }).catch(function(){});
+      return res;
+    }).catch(function(){return null;});
   }
 
   /* capture which planet is open, then load its public decoration */
@@ -15657,7 +15825,9 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
   if(typeof origOpen==='function'){
     window.AIDreamHomeOpenVisitorSpace=function(input){
       var id=typeof input==='number'?input:(input&&input.id);
-      if(id&&id!==state.id){state.id=id;state.data=null;state.dirty=false;state.preview=false;
+      if(id&&id!==state.id){state.id=id;state.data=null;state.dirty=false;state.busy=false;setPreview(false);
+        state.drafts={wallCaption:'',wallUrl:'',storyTitle:'',storyBody:''};
+        state.statusMsg={decor:'',wall:'',story:''};
         state.decor=Object.assign({},DEFAULTS);state.cover='';applyDecor();
         hero.hidden=true;wallPanel.hidden=true;storyPanel.hidden=true;decorPanel.hidden=true;}
       else if(id){state.id=id;}
