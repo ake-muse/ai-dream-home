@@ -15165,7 +15165,11 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
 .vs-upload-btn{width:100%;min-height:58px;padding:14px 18px;border:0;border-radius:14px;cursor:pointer;font:inherit;font-weight:700;font-size:1rem;color:#fff;background:linear-gradient(120deg,color-mix(in srgb,var(--vs-accent) 78%,#3a2418),color-mix(in srgb,var(--vs-accent2) 78%,#241428))}
 .vs-upload-btn:disabled{opacity:.55;cursor:wait}
 .vs-upload p{margin:10px 0 0;color:var(--vs-dim);font-size:.82rem;line-height:1.7}
-.vs-file-input{display:none!important}
+.vs-file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0;padding:0;margin:-1px}
+.vs-upload-btn{display:block;text-align:center;box-sizing:border-box}
+.vs-photo.is-broken{cursor:default}
+.vs-photo-broken{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:6px;padding:16px;text-align:center;color:var(--vs-dim);font-size:.85rem;line-height:1.6;border:1.5px dashed color-mix(in srgb,var(--vs-accent) 45%,transparent);border-radius:16px;box-sizing:border-box}
+.vs-photo-broken strong{color:var(--vs-ink);overflow-wrap:anywhere}
 .vs-upload-queue{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px}
 .vs-upload-queue[hidden]{display:none}
 .vs-upload-item{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:1;background:rgba(255,255,255,.06)}
@@ -15424,6 +15428,17 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
 
   function fmtDate(v){if(!v)return '';var d=new Date(v);return isNaN(d.getTime())?'':d.toLocaleDateString(zh()?'zh-CN':'en-US',{year:'numeric',month:'short',day:'numeric'});}
 
+  function preloadImage(url){
+    return new Promise(function(resolve,reject){
+      var im=new Image();var done=false;
+      var timer=setTimeout(function(){if(!done){done=true;var e=new Error('preload timeout');e.preloadFailed=true;reject(e);}},12000);
+      im.referrerPolicy='no-referrer';
+      im.onload=function(){if(!done){done=true;clearTimeout(timer);resolve();}};
+      im.onerror=function(){if(!done){done=true;clearTimeout(timer);var e=new Error('preload failed');e.preloadFailed=true;reject(e);}};
+      im.src=url;
+    });
+  }
+
   function renderWall(){
     wallPanel.innerHTML='';
     var data=state.data, posts=(data&&data.posts)||[];
@@ -15439,11 +15454,20 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
         var fig=el('button','vs-photo');fig.type='button';
         var img=document.createElement('img');img.src=escUrl(post.image_url);img.loading='lazy';
         img.referrerPolicy='no-referrer';img.alt=post.title||post.content||'';
-        img.addEventListener('error',function(){fig.remove();});
-        fig.appendChild(img);
         var cap=[post.title,post.content].filter(Boolean).join(' · ');
+        var broken=false;
+        img.addEventListener('error',function(){
+          if(!isOwner){fig.remove();return;}
+          broken=true;fig.classList.add('is-broken');img.remove();
+          var ph=el('div','vs-photo-broken');
+          ph.appendChild(el('strong',null,cap||say('Untitled photo','没写说明的照片')));
+          ph.appendChild(el('span',null,say('This image link no longer loads. Delete it and re-upload from your album.','这张图片链接加载不出来了，删掉后从相册直传重贴吧。')));
+          fig.appendChild(ph);
+        });
+        fig.appendChild(img);
         if(cap)fig.appendChild(el('figcaption',null,cap));
         fig.addEventListener('click',function(){
+          if(broken)return;
           lbImg.src=escUrl(post.image_url);lbImg.alt=img.alt;lbCap.textContent=cap;
           lbClose.textContent=say('Close','关闭');lightbox.classList.add('open');lbClose.focus();});
         grid.appendChild(fig);
@@ -15460,11 +15484,12 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       capI.placeholder=say('A line about this moment','给这个瞬间留一句话');capL.appendChild(capI);
       /* direct upload from the phone album -> space-photos/{uid}/... */
       var upBox=el('div','vs-upload');
-      var upBtn=el('button','vs-upload-btn',say('Pick photos from my album','从手机相册选照片直传'));upBtn.type='button';
+      var upBtn=el('label','vs-upload-btn',say('Pick photos from my album','从手机相册选照片直传'));
       var fileI=document.createElement('input');fileI.type='file';fileI.className='vs-file-input';
       fileI.accept='image/jpeg,image/png,image/webp,image/gif';fileI.multiple=true;
       fileI.setAttribute('aria-label',say('Pick photos from your album','从相册选照片'));
-      upBox.appendChild(upBtn);upBox.appendChild(fileI);
+      upBtn.appendChild(fileI);
+      upBox.appendChild(upBtn);
       upBox.appendChild(el('p',null,say(
         'Tap to choose — several at once is fine. Large photos are shrunk in your browser, then uploaded straight to the cloud.',
         '点按钮选图，可一次多选。大图会先在手机里自动压缩，再直传到云端，不用贴链接。')));
@@ -15484,7 +15509,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
       form.appendChild(divider);form.appendChild(urlL);form.appendChild(prev);
       form.appendChild(btn);form.appendChild(st);
 
-      function setBusy(on){state.busy=on;upBtn.disabled=on;btn.disabled=on;}
+      function setBusy(on){state.busy=on;btn.disabled=on;upBtn.setAttribute('aria-disabled',on?'true':'false');upBtn.style.opacity=on?'.55':'';upBtn.style.cursor=on?'wait':'pointer';}
       function uploadFiles(fileList){
         var c=busyGate('wall');if(!c)return;
         var files=Array.prototype.slice.call(fileList||[])
@@ -15554,7 +15579,7 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
           }
         });
       }
-      upBtn.addEventListener('click',function(){if(!state.busy)fileI.click();});
+      upBtn.addEventListener('click',function(e){if(state.busy)e.preventDefault();});
       fileI.addEventListener('change',function(){
         var picked=fileI.files;fileI.value='';uploadFiles(picked);
       });
@@ -15572,8 +15597,11 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
         e.preventDefault();var u=escUrl(urlI.value);
         var c=busyGate('wall');if(!c)return;
         if(!u){panelStatus('wall',say('Please paste a valid https image link, or pick a photo above.','请贴一个有效的 https 图片链接，或点上方按钮从相册选图。'));urlI.focus();return;}
-        setBusy(true);panelStatus('wall',say('Saving to the cloud…','正在保存到云端…'));
-        c.createSpacePost(state.id,{kind:'photo',title:capI.value.trim(),content:capI.value.trim()||say('A moment on my planet','我星球上的一个瞬间'),imageUrl:u})
+        setBusy(true);panelStatus('wall',say('Checking the image link…','正在检查图片链接能不能打开…'));
+        preloadImage(u).then(function(){
+          panelStatus('wall',say('Saving to the cloud…','正在保存到云端…'));
+          return c.createSpacePost(state.id,{kind:'photo',title:capI.value.trim(),content:capI.value.trim()||say('A moment on my planet','我星球上的一个瞬间'),imageUrl:u});
+        })
         .then(function(row){
           state.drafts.wallUrl='';state.drafts.wallCaption='';
           return reload(true).then(function(res){
@@ -15583,7 +15611,11 @@ body:not(.gated) .hall-section{padding-top:clamp(46px,6.5vw,76px)}
               : say('Saved, but the photo did not read back from the cloud. Please tell the site owner.','保存了，但从云端回读不到照片，请告诉站长。'));
           });
         })
-        .catch(function(err){panelStatus('wall',c.friendlyError(err));})
+        .catch(function(err){
+          if(err&&err.preloadFailed)
+            panelStatus('wall',say('That link does not load as a public image (app-internal links often block this). Please upload the photo from your album above instead.','这个链接打不开成公开图片（App 内部链接经常这样），没保存。请点上方按钮从相册直传这张照片。'));
+          else panelStatus('wall',c.friendlyError(err));
+        })
         .then(function(){setBusy(false);});
       });
       wallPanel.appendChild(form);
