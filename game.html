@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>星球点灯</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1026;color:#fff;overflow:hidden;user-select:none;touch-action:manipulation}
+#wrap{max-width:520px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;padding:14px}
+h1{margin:2px 0 4px;text-align:center;font-size:26px;letter-spacing:2px}
+#hud{display:flex;justify-content:space-between;font-weight:700;font-size:16px;padding:6px 4px}
+#combo{color:#ffd93b;min-height:22px;text-align:center;font-weight:800}
+#stage{position:relative;flex:1;border-radius:20px;overflow:hidden;background:radial-gradient(ellipse at 50% 115%,#3a2a6b 0%,#1b2350 45%,#0b1026 100%);cursor:pointer}
+.star-bg{position:absolute;background:#fff;border-radius:50%;opacity:.7;animation:tw 2s infinite alternate}
+@keyframes tw{from{opacity:.25}to{opacity:.95}}
+#planet{position:absolute;left:50%;bottom:-90px;width:340px;height:340px;transform:translateX(-50%);border-radius:50%;
+ background:radial-gradient(circle at 35% 30%,#8e7ce8,#5a48b8 55%,#33256e);box-shadow:0 -10px 60px rgba(150,130,255,.35) inset}
+#lamp{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);font-size:64px;filter:drop-shadow(0 0 18px #ffd93b);transition:filter .2s;z-index:3}
+#glow{position:absolute;left:50%;bottom:120px;width:220px;height:220px;transform:translateX(-50%);border-radius:50%;
+ background:radial-gradient(circle,rgba(255,217,59,.55),transparent 65%);z-index:2;pointer-events:none}
+.item{position:absolute;font-size:40px;transform:translate(-50%,-50%);z-index:4;animation:pop .18s ease-out;filter:drop-shadow(0 4px 8px rgba(0,0,0,.4))}
+@keyframes pop{from{scale:.4}to{scale:1}}
+.item:active{scale:.85}
+.float{position:absolute;font-weight:800;color:#ffd93b;z-index:5;pointer-events:none;animation:up .7s ease-out forwards;text-shadow:0 2px 6px rgba(0,0,0,.5)}
+@keyframes up{to{transform:translateY(-56px);opacity:0}}
+#overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(8,10,30,.72);z-index:10;text-align:center;padding:20px}
+#overlay h2{margin:0;font-size:30px}
+#overlay p{margin:0;color:#cfd6ff;line-height:1.7}
+button{border:0;border-radius:999px;padding:14px 42px;font-size:19px;font-weight:800;background:linear-gradient(180deg,#ffe066,#ffb703);color:#5a3b00;cursor:pointer;box-shadow:0 6px 18px rgba(255,183,3,.45)}
+button:active{transform:scale(.96)}
+#bar{height:10px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;margin:8px 0 2px}
+#barFill{height:100%;width:100%;background:linear-gradient(90deg,#ffd93b,#ff8c42);border-radius:99px;transition:width .2s linear}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>🏮 星球点灯</h1><div style="text-align:center"><a href="./" style="color:#ffd93b;text-decoration:none;font-size:14px">← 回 AI梦想家园</a></div>
+  <div id="hud"><span>分数 <b id="score">0</b></span><span>最高 <b id="best">0</b></span><span>生命 <b id="lives">❤️❤️❤️</b></span></div>
+  <div id="combo"></div>
+  <div id="bar"><div id="barFill"></div></div>
+  <div id="stage">
+    <div id="planet"></div><div id="glow"></div><div id="lamp">🏮</div>
+    <div id="overlay">
+      <h2 id="ovTitle">星球点灯</h2>
+      <p id="ovText">点 ✨ 星光给小灯充电，连点有连击加分<br>千万别点 ☄️ 陨石，点到就灭一盏命<br>越到后面刷得越快，灯会越来越亮！</p>
+      <button id="startBtn">开始点灯</button>
+    </div>
+  </div>
+</div>
+<script>
+const stage=document.getElementById('stage'),lamp=document.getElementById('lamp'),glow=document.getElementById('glow');
+const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),livesEl=document.getElementById('lives');
+const comboEl=document.getElementById('combo'),barFill=document.getElementById('barFill');
+const overlay=document.getElementById('overlay'),ovTitle=document.getElementById('ovTitle'),ovText=document.getElementById('ovText'),startBtn=document.getElementById('startBtn');
+let score=0,best=0,lives=3,combo=0,playing=false;
+let spawnTimer=null,lifeTimer=null,speed=1100,brightness=5,timeLeft=30;
+bestEl.textContent=best;
+// 背景星星
+for(let i=0;i<70;i++){const s=document.createElement('div');s.className='star-bg';
+ const sz=1+Math.random()*2.5;s.style.cssText=`left:${Math.random()*100}%;top:${Math.random()*70}%;width:${sz}px;height:${sz}px;animation-delay:${Math.random()*2}s`;
+ stage.appendChild(s);}
+function render(){
+ scoreEl.textContent=score;
+ livesEl.textContent='❤️'.repeat(Math.max(lives,0))||'💔';
+ comboEl.textContent=combo>=3?`🔥 ${combo} 连击！`:'';
+ glow.style.opacity=Math.min(brightness,160)/160;glow.style.transform=`translateX(-50%) scale(${0.35+brightness/90})`;
+ lamp.style.filter=`drop-shadow(0 0 ${2+brightness/1.4}px #ffd93b) brightness(${0.35+brightness/75}) saturate(${0.5+brightness/110})`;
+ barFill.style.width=(timeLeft/30*100)+'%';
+}
+function floatText(x,y,text,color){
+ const f=document.createElement('div');f.className='float';f.textContent=text;
+ f.style.left=x+'px';f.style.top=y+'px';if(color)f.style.color=color;stage.appendChild(f);
+ setTimeout(()=>f.remove(),720);
+}
+function spawn(){
+ if(!playing)return;
+ const bad=Math.random()<Math.min(0.18+score/600,0.38);
+ const el=document.createElement('div');el.className='item';el.textContent=bad?'☄️':'✨';
+ const r=stage.getBoundingClientRect();
+ const x=36+Math.random()*(r.width-72),y=40+Math.random()*(r.height-210);
+ el.style.left=x+'px';el.style.top=y+'px';stage.appendChild(el);
+ const ttl=Math.max(650,speed);
+ const die=setTimeout(()=>{el.remove();if(!bad&&playing){combo=0;render();}},ttl);
+ el.addEventListener('pointerdown',e=>{
+   e.stopPropagation();if(!playing)return;clearTimeout(die);el.remove();
+   if(bad){lives--;combo=0;brightness=Math.max(10,brightness-30);
+     floatText(x,y,'💥 灭灯了!','#ff6b6b');
+     stage.animate([{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'none'}],{duration:220});
+     if(lives<=0)return gameOver('灯灭了…');
+   }else{combo++;const pts=10+Math.min(combo,20)*2;score+=pts;
+     brightness=Math.min(160,brightness+10);
+     floatText(x,y,'+'+pts+(combo>=5?' 🔥':''));
+     if(score>best){best=score;bestEl.textContent=best;}
+   }
+   render();
+ });
+}
+function loop(){
+ if(!playing)return;
+ spawn();
+ speed=Math.max(420,1100-score*1.1);
+ spawnTimer=setTimeout(loop,speed*0.72);
+}
+function start(){
+ score=0;lives=3;combo=0;brightness=5;timeLeft=30;speed=1100;playing=true;
+ document.querySelectorAll('.item,.float').forEach(e=>e.remove());
+ overlay.classList.add('hidden');render();loop();
+ clearInterval(lifeTimer);
+ lifeTimer=setInterval(()=>{if(!playing)return;timeLeft-=0.2;
+   brightness=Math.max(8,brightness-0.7);
+   if(timeLeft<=0){timeLeft=0;gameOver('时间到！');}
+   render();},200);
+}
+function gameOver(title){
+ playing=false;clearTimeout(spawnTimer);clearInterval(lifeTimer);
+ document.querySelectorAll('.item').forEach(e=>e.remove());
+ ovTitle.textContent=title;
+ ovText.innerHTML=`本局分数 <b style="color:#ffd93b;font-size:24px">${score}</b><br>最高纪录 ${best} 分<br>${score>=best&&score>0?'🎉 新纪录！小灯亮爆啦！':'再来一局，把星球点得更亮！'}`;
+ startBtn.textContent='再来一局';
+ overlay.classList.remove('hidden');render();
+}
+startBtn.addEventListener('click',start);
+stage.addEventListener('pointerdown',()=>{if(playing){combo=0;render();}});
+render();
+</script>
+</body>
+</html>
