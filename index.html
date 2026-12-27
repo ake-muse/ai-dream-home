@@ -4069,6 +4069,66 @@ body:not(.gated) #planetAtlasV23 .atlas-card-actions{max-width:420px;margin:14px
 }
 </style>
 
+<style id="narrow-screen-fix-v1">
+/* ============================================================
+   手机窄屏遮挡修复 · 2026-12-27（只作用于 640px 以下，桌面端和平板不变）
+   1) 欢迎页：标题块原来靠一段 110～220px 的上边距往下压，在手机的真实
+      可视高度里（地址栏、状态栏先占掉一截）中间区放不下，整块溢出到
+      底栏下面，底栏和右下角「星球点灯」胶囊就盖在「进入家园」上，点不到。
+      改法：把这段上边距换成一根可收缩的占位——空间够时位置和原来
+      一模一样，空间不够时先让它缩，标题块始终留在顶栏和底栏之间；
+      可视高度不足 700px 时再收一点内边距，不足 520px 时藏起副标题。
+   2) 论坛：卡片右上角那团薄荷色光晕是按卡片宽高的百分比画的，手机上
+      卡片又窄又长，光晕被拉成五百多像素高的高瘦椭圆。
+      改法：窄屏给它固定的画布尺寸，不再跟着卡片高度拉长。
+   2b) 右下角「星球点灯」浮条在手机上有一百多像素宽，压住论坛、
+      档案馆等页面右下角的内容。手机上收成一枚灯笼圆钮（文字在圆钮里
+      裁掉，无障碍名称不变），桌面端照旧。
+   选择器都带 body，是为了盖过后面补丁块里同名的规则；
+   点灯浮条自带行内样式，所以那几条要写 !important。
+   ============================================================ */
+@media (max-width:640px){
+  /* 1) 欢迎页：可收缩的占位代替标题块上边距 */
+  body #welcome .welcome-center{
+    flex-direction:column;justify-content:center;align-items:center;
+  }
+  body #welcome .welcome-center::before{
+    content:"";display:block;width:0;
+    height:56px;height:clamp(150px,26svh,220px);
+    flex:0 1 auto;min-height:0;
+  }
+  body #welcome .welcome-in{margin-top:0;flex:0 0 auto}
+  @media (max-height:600px){
+    body #welcome .welcome-center::before{height:110px}
+  }
+  @media (max-height:700px){
+    body #welcome .welcome-in{padding-top:20px;padding-bottom:20px}
+    body #welcome .welcome-sub{margin-bottom:20px}
+  }
+  @media (max-height:520px){
+    body #welcome .welcome-sub{display:none}
+  }
+  /* 340px 以下英文标题一行放不下，会被右边缘裁掉：字号和字距跟着收一点 */
+  @media (max-width:340px){
+    body #welcome .welcome-in h1{font-size:clamp(1.6rem,8.6vw,1.95rem);letter-spacing:.1em;text-indent:.1em}
+  }
+
+  /* 2) 论坛：薄荷色光晕用固定尺寸画，不再随卡片高度拉长 */
+  body #aiForum{
+    background-size:560px 360px,auto;
+    background-position:100% 0,0 0;
+    background-repeat:no-repeat,no-repeat;
+  }
+
+  /* 2b) 点灯浮条：手机上收成一枚 46px 的灯笼圆钮 */
+  #star-lamp-entry{
+    width:46px;height:46px;padding:0!important;gap:0!important;
+    justify-content:flex-start;align-items:center;
+    overflow:hidden;white-space:nowrap;
+    text-indent:12px;font-size:22px!important;line-height:1;
+  }
+}
+</style>
 </head>
 <body class="gated">
 <script>
