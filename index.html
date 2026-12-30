@@ -12674,6 +12674,80 @@ body.door-open #backFloat{
 })();
 </script>
 <a id="star-lamp-entry" href="game.html" aria-label="玩星球点灯小游戏" style="position:fixed;right:16px;bottom:16px;z-index:9999;display:flex;align-items:center;gap:6px;padding:11px 16px;border-radius:999px;background:linear-gradient(180deg,#ffe066,#ffb703);color:#5a3b00;font-weight:800;font-size:15px;text-decoration:none;box-shadow:0 6px 20px rgba(255,183,3,.5)">🏮 星球点灯</a>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a71eabbc3c3d83a1',t:'MTc5ODYwODgxOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a71eabbc3c3d83a1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a71eabbc3c3d83a1',t:'MTc5ODYwODgxOA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a71eabbc3c3d83a1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script>
+<script id="galaxy-drag-v2">
+/* 主页星河大厅拖拽：横拉星环/单颗星球整环转动，松手惯性；
+   档案馆星环拖拽在 atlas 代码内，这里只做防原生拖拽加固。 */
+(function(){
+  'use strict';
+  var stage=document.getElementById('galaxyStage');
+  if(stage){
+    var planets=Array.prototype.slice.call(stage.querySelectorAll('.planet'));
+    var base=null, angle=0, vel=0, drag=null, suppress=false, raf=0;
+    function captureBase(){
+      var r=stage.getBoundingClientRect(); if(!r.width) return;
+      base=planets.map(function(el){
+        var cs=getComputedStyle(el);
+        return {el:el, fx:parseFloat(cs.left)/r.width, fy:parseFloat(cs.top)/r.height};
+      });
+    }
+    function apply(){
+      if(!base) captureBase(); if(!base) return;
+      var r=stage.getBoundingClientRect(), cx=r.width*0.50, cy=r.height*0.50;
+      var cos=Math.cos(angle), sin=Math.sin(angle);
+      base.forEach(function(b){
+        var x=b.fx*r.width-cx, y=(b.fy*r.height-cy)*1.9; /* 纵向放大再压回，贴椭圆轨道 */
+        var rx=x*cos-y*sin, ry=(x*sin+y*cos)/1.9;
+        b.el.style.left=(cx+rx)+'px'; b.el.style.top=(cy+ry)+'px';
+      });
+    }
+    function inertia(){
+      raf=0; if(drag||Math.abs(vel)<0.00004) return;
+      angle+=vel; vel*=0.94; apply(); raf=requestAnimationFrame(inertia);
+    }
+    stage.style.cursor='grab'; stage.style.touchAction='pan-y';
+    stage.style.userSelect='none'; stage.style.webkitUserSelect='none';
+    planets.forEach(function(el){ el.style.touchAction='pan-y'; el.draggable=false; });
+    stage.addEventListener('dragstart',function(e){e.preventDefault();});
+    stage.addEventListener('pointerdown',function(e){
+      if(e.button!=null&&e.button!==0) return;
+      if(e.target.closest&&e.target.closest('.atlas-glass-entry')) return;
+      if(!base) captureBase();
+      drag={id:e.pointerId,x:e.clientX,moved:0,at:performance.now()};
+      vel=0; stage.style.cursor='grabbing';
+      try{stage.setPointerCapture(e.pointerId);}catch(err){}
+    });
+    stage.addEventListener('pointermove',function(e){
+      if(!drag||e.pointerId!==drag.id) return;
+      var dx=e.clientX-drag.x; drag.x=e.clientX;
+      drag.moved+=Math.abs(dx);
+      if(drag.moved>3){
+        var step=dx*0.0032, now=performance.now(), dt=Math.max(8,now-drag.at);
+        angle+=step; vel=step/dt*16.7; drag.at=now; apply();
+        if(e.cancelable) e.preventDefault();
+      }
+    });
+    function end(e){
+      if(!drag||(e.pointerId!=null&&e.pointerId!==drag.id)) return;
+      if(drag.moved>6){suppress=true;setTimeout(function(){suppress=false;},350);}
+      drag=null; stage.style.cursor='grab';
+      vel=Math.max(-0.06,Math.min(0.06,vel));
+      if(!raf) raf=requestAnimationFrame(inertia);
+    }
+    stage.addEventListener('pointerup',end);
+    stage.addEventListener('pointercancel',end);
+    stage.addEventListener('click',function(e){
+      if(suppress){e.preventDefault();e.stopPropagation();}
+    },true);
+    window.addEventListener('resize',function(){ if(angle) apply(); else base=null; });
+  }
+  var field=document.getElementById('asteroidField');
+  if(field){
+    field.style.userSelect='none'; field.style.webkitUserSelect='none';
+    field.addEventListener('dragstart',function(e){e.preventDefault();});
+  }
+})();
+</script>
+</body>
 </html>
 
