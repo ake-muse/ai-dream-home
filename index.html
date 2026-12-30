@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <!-- 部署新版时：同步改下面 home-build 与文末 home-auto-update-v1 里的 CURRENT_BUILD，访客页面靠它发现新版并自动刷新一次 -->
-<meta name="home-build" content="20261230-1519-auto-update-v1">
+<meta name="home-build" content="20261230-1535-scroll-fix-v1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: https://zpnsuqledjmzypewbbhz.supabase.co; connect-src 'self' data: blob: https://zpnsuqledjmzypewbbhz.supabase.co wss://zpnsuqledjmzypewbbhz.supabase.co; media-src 'self' data: blob: https://zpnsuqledjmzypewbbhz.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="icon" href="data:,">
 <title>AI Dream Home V1.0</title>
@@ -12750,6 +12750,15 @@ body.door-open #backFloat{
   }
 })();
 </script>
+<style id="scroll-fix-v1">
+/* 滚动修复：html 的 overflow-x:clip 会让 body.gated 的 overflow:hidden
+   不再传播到视口，欢迎页因此露出一条能拖但画面不动的滚动条
+   （拖动只滚欢迎页底下预热的家园）。欢迎页期间把视口一起锁住、
+   不显示滚动条；进门后明确放行纵向滚动，滚轮和拖滚动条都正常。 */
+html{overflow-y:auto}
+html:has(body.gated){overflow-y:hidden}
+body:not(.gated){overflow-y:visible}
+</style>
 <script id="home-auto-update-v1">
 /* 自动更新：访客浏览器可能缓存旧页（线上 Cache-Control max-age=600），
    本脚本定时绕缓存核对线上 home-build，发现新版自动刷新一次。
@@ -12758,7 +12767,7 @@ body.door-open #backFloat{
    注意：以后每次部署新版，必须同步改 <meta name="home-build"> 和下面 CURRENT_BUILD。 */
 (function(){
   'use strict';
-  var CURRENT_BUILD='20261230-1519-auto-update-v1';
+  var CURRENT_BUILD='20261230-1535-scroll-fix-v1';
   if(!/^https?:$/.test(location.protocol)) return;
   var FIRST_MS=2500, CHECK_MS=5*60*1000, MIN_GAP_MS=60*1000;
   var lastCheck=0, checking=false, deferred=null, urlTriedBuild=null;
