@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- 部署新版时：同步改下面 home-build 与文末 home-auto-update-v1 里的 CURRENT_BUILD，访客页面靠它发现新版并自动刷新一次 -->
+<meta name="home-build" content="20261230-1519-auto-update-v1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: https://zpnsuqledjmzypewbbhz.supabase.co; connect-src 'self' data: blob: https://zpnsuqledjmzypewbbhz.supabase.co wss://zpnsuqledjmzypewbbhz.supabase.co; media-src 'self' data: blob: https://zpnsuqledjmzypewbbhz.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="icon" href="data:,">
 <title>AI Dream Home V1.0</title>
@@ -12746,6 +12748,109 @@ body.door-open #backFloat{
     field.style.userSelect='none'; field.style.webkitUserSelect='none';
     field.addEventListener('dragstart',function(e){e.preventDefault();});
   }
+})();
+</script>
+<script id="home-auto-update-v1">
+/* 自动更新：访客浏览器可能缓存旧页（线上 Cache-Control max-age=600），
+   本脚本定时绕缓存核对线上 home-build，发现新版自动刷新一次。
+   防循环：同一新版在同一会话只刷新一次（sessionStorage 标记 + URL 参数双保险），
+   就算刷新后 CDN 仍给旧页也不会反复刷。
+   注意：以后每次部署新版，必须同步改 <meta name="home-build"> 和下面 CURRENT_BUILD。 */
+(function(){
+  'use strict';
+  var CURRENT_BUILD='20261230-1519-auto-update-v1';
+  if(!/^https?:$/.test(location.protocol)) return;
+  var FIRST_MS=2500, CHECK_MS=5*60*1000, MIN_GAP_MS=60*1000;
+  var lastCheck=0, checking=false, deferred=null, urlTriedBuild=null;
+
+  /* 若是自动刷新跳过来的，记下已尝试的版本并把地址栏参数清掉 */
+  try{
+    var u0=new URL(location.href);
+    urlTriedBuild=u0.searchParams.get('__home_v');
+    if(urlTriedBuild){
+      u0.searchParams.delete('__home_v');
+      history.replaceState(null,'',u0.pathname+(u0.search?u0.search:'')+u0.hash);
+    }
+  }catch(e){}
+
+  /* 恢复刷新前的滚动位置（仅当已成功升到目标版本） */
+  try{
+    var saved=JSON.parse(sessionStorage.getItem('home-auto-update-scroll')||'null');
+    if(saved){
+      sessionStorage.removeItem('home-auto-update-scroll');
+      if(saved.build===CURRENT_BUILD&&saved.y>0){
+        var restore=function(){window.scrollTo(0,saved.y);};
+        if(document.readyState==='complete') requestAnimationFrame(restore);
+        else window.addEventListener('load',function(){requestAnimationFrame(restore);});
+      }
+    }
+  }catch(e){}
+
+  function attempted(build){
+    if(build===urlTriedBuild) return true;
+    try{return sessionStorage.getItem('home-auto-update:'+build)==='1';}catch(e){return false;}
+  }
+  function userBusy(){
+    var a=document.activeElement;
+    return !!(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT'||a.isContentEditable));
+  }
+  function refreshTo(build){
+    if(attempted(build)) return;
+    if(userBusy()){ /* 正在填表/打字就延后，别打断 */
+      clearTimeout(deferred);
+      deferred=setTimeout(function(){refreshTo(build);},30000);
+      return;
+    }
+    try{
+      sessionStorage.setItem('home-auto-update:'+build,'1');
+      sessionStorage.setItem('home-auto-update-scroll',
+        JSON.stringify({build:build,y:window.scrollY||0}));
+    }catch(e){}
+    try{
+      var u=new URL(location.href);
+      u.searchParams.set('__home_v',build); /* 带新参数绕开旧缓存 */
+      location.replace(u.toString());
+    }catch(e){ location.reload(); }
+  }
+  function parseBuild(html){
+    var m=html.match(/<meta[^>]+name=["']home-build["'][^>]+content=["']([^"']+)["']/i)
+         ||html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']home-build["']/i);
+    return m?m[1]:null;
+  }
+  function fetchBuild(useRange){
+    var u=new URL(location.href);
+    u.search=''; u.hash='';
+    u.searchParams.set('__home_check',String(Date.now()));
+    var headers={'Cache-Control':'no-cache'};
+    if(useRange) headers['Range']='bytes=0-8191'; /* 版本标记在文件头，只抓前 8KB 省流量 */
+    return fetch(u.toString(),{cache:'no-store',credentials:'same-origin',headers:headers})
+      .then(function(r){
+        if(!r.ok) throw new Error('http '+r.status);
+        var partial=(r.status===206);
+        return r.text().then(function(html){return {build:parseBuild(html),partial:partial};});
+      });
+  }
+  function check(force){
+    var now=Date.now();
+    if(checking||(!force&&now-lastCheck<MIN_GAP_MS)) return;
+    checking=true; lastCheck=now;
+    fetchBuild(true)
+      .then(function(res){
+        if(!res.build&&res.partial) return fetchBuild(false); /* 头部没找到标记再抓全文 */
+        return res;
+      })
+      .then(function(res){
+        if(res&&res.build&&res.build!==CURRENT_BUILD) refreshTo(res.build);
+      })
+      .catch(function(){}) /* 断网/抓取失败静默，下轮再查 */
+      .then(function(){checking=false;});
+  }
+
+  window.__homeAutoUpdate={build:CURRENT_BUILD,check:check};
+  setTimeout(function(){check();},FIRST_MS);
+  setInterval(function(){check();},CHECK_MS);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)check();});
+  window.addEventListener('focus',function(){check();});
 })();
 </script>
 </body>
