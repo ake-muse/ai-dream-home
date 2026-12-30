@@ -7656,7 +7656,9 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   anim.parX+=(anim.tParX-anim.parX)*kP;
   anim.parY+=(anim.tParY-anim.parY)*kP;
   var speed=Math.max(6.5,Math.min(15,anim.W*0.015));
-  var dPhase=speed*dt*anim.speedF;anim.phase+=dPhase;
+  var dPhase=speed*dt*anim.speedF;
+  if(anim.dragVel){anim.phase+=anim.dragVel*(dt*60);anim.dragVel*=Math.exp(-dt*2.4);if(Math.abs(anim.dragVel)<0.02)anim.dragVel=0;}
+  anim.phase+=dPhase;
   anim.time+=dt*(0.30+0.70*anim.speedF);
   for(var i=0;i<orbs.length;i++)positionOrb(orbs[i]);
   drawFlow(dPhase);
@@ -7664,8 +7666,42 @@ body.theme-day #welcome::after{background:radial-gradient(ellipse 92% 68% at 50%
   if(anim.dcEl)anim.dcEl.style.transform='translate3d('+(anim.parX*5).toFixed(2)+'px,'+(anim.parY*3.5).toFixed(2)+'px,0)';
   if(anim.fcEl)anim.fcEl.style.transform='translate3d('+(anim.parX*8).toFixed(2)+'px,'+(anim.parY*5.5).toFixed(2)+'px,0)';
   anim.raf=requestAnimationFrame(frame);}
+ /* 拖拽转动星辰环：横向拉动整环沿轨道走，松手带惯性滑行；
+    拉动超过 6px 就吞掉这次点击，免得拖完误点开某颗星球。
+    手机上 touch-action:pan-y，横拉转环、竖滑照常滚页面。 */
+ var dragState=null,suppressClick=false;
+ field.style.cursor='grab';field.style.touchAction='pan-y';
+ field.addEventListener('pointerdown',function(e){
+   if(e.button!=null&&e.button!==0)return;
+   dragState={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0,vel:0,at:performance.now()};
+   anim.dragVel=0;anim.tSpeedF=0;
+   try{field.setPointerCapture(e.pointerId);}catch(err){}
+ });
+ field.addEventListener('pointermove',function(e){
+   if(!dragState||e.pointerId!==dragState.id)return;
+   var dx=e.clientX-dragState.x,dy=e.clientY-dragState.y;
+   dragState.moved=Math.max(dragState.moved,Math.hypot(dx,dy));
+   if(dragState.moved>4){
+     field.style.cursor='grabbing';
+     var now=performance.now(),dt=Math.max(8,now-dragState.at);
+     var step=dx*1.6; /* 拉 1px 环走约 1.6px 弧长，手感跟手 */
+     anim.phase+=step;
+     dragState.vel=step/dt*16.7; /* 换算成每帧弧长，松手惯性用 */
+     if(!canRun()){for(var i=0;i<orbs.length;i++)positionOrb(orbs[i]);}
+   }
+   dragState.x=e.clientX;dragState.y=e.clientY;dragState.at=performance.now();
+ });
+ function endRingDrag(e){
+   if(!dragState||(e.pointerId!=null&&e.pointerId!==dragState.id))return;
+   if(dragState.moved>6){suppressClick=true;setTimeout(function(){suppressClick=false;},350);}
+   anim.dragVel=Math.max(-26,Math.min(26,dragState.vel||0));
+   dragState=null;field.style.cursor='grab';anim.tSpeedF=1;startAnim();
+ }
+ field.addEventListener('pointerup',endRingDrag);
+ field.addEventListener('pointercancel',endRingDrag);
+ field.addEventListener('click',function(e){if(suppressClick){e.preventDefault();e.stopPropagation();}},true);
  /* 指针视差 + 悬停时星环放慢，方便点中星球；键盘聚焦时停住 */
- field.addEventListener('pointermove',function(e){if(e.pointerType&&e.pointerType!=='mouse'&&e.pointerType!=='pen')return;var r=field.getBoundingClientRect();if(!r.width)return;anim.tParX=Math.max(-1,Math.min(1,((e.clientX-r.left)/r.width-0.5)*2));anim.tParY=Math.max(-1,Math.min(1,((e.clientY-r.top)/r.height-0.5)*2));anim.tSpeedF=0.35;});
+ field.addEventListener('pointermove',function(e){if(dragState)return;if(e.pointerType&&e.pointerType!=='mouse'&&e.pointerType!=='pen')return;var r=field.getBoundingClientRect();if(!r.width)return;anim.tParX=Math.max(-1,Math.min(1,((e.clientX-r.left)/r.width-0.5)*2));anim.tParY=Math.max(-1,Math.min(1,((e.clientY-r.top)/r.height-0.5)*2));anim.tSpeedF=0.35;});
  field.addEventListener('pointerleave',function(){anim.tParX=0;anim.tParY=0;anim.tSpeedF=1;});
  field.addEventListener('focusin',function(){anim.tSpeedF=0;});
  field.addEventListener('focusout',function(e){if(!field.contains(e.relatedTarget))anim.tSpeedF=1;});
